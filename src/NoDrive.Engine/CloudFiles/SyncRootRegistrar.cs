@@ -100,21 +100,30 @@ internal static class SyncRootRegistrar
 
         if (PackageIdentity.IsPackaged)
         {
-            // Store build: HKLM writes from inside the package go to a private copy that Explorer never reads, and reading it back looks fine. Write the real key from outside the package, every start (idempotent).
-            // The icon path contains the package version, which changes on every Store update: keep IconResource pointing at the running copy.
-            string key = $"HKLM\\{KeyPath}";
-            string flagsCmd = $"reg.exe add \"{key}\" /v Flags /t REG_DWORD /d {ShellIntegrationFlags} /f";
-            string iconCmd = $"reg.exe add \"{key}\" /v IconResource /t REG_EXPAND_SZ /d \"{Environment.ProcessPath},0\" /f";
-            // The AUMID value Windows adds for a registration made from a packaged app makes Explorer expect manifest-declared provider extensions: the Status column and the Keep/Free-up verbs disappear (measured on Windows 11 ARM64). Removing it gives the plain desktop-app registration the MSI has.
-            string aumidCmd = $"reg.exe delete \"{key}\" /v AUMID /f";
-            try { string r = await Task.Run(() => PackageRemoval.RunOutsidePackage("NoDriveShellFlags", flagsCmd, iconCmd, aumidCmd)); outcome += $"; outside the package: {r}"; }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { outcome += $"; shell flags NOT applied ({ex.Message})"; }
+            // Store build. EXPERIMENT (no outside-the-package task): write Flags and IconResource and delete AUMID directly, plus a probe value, then check the REAL key with reg query from a normal shell.
+            // AUMID, which Windows adds when the registration is made from a packaged app, makes Explorer lose the Status column and the Keep/Free-up verbs (measured on Windows 11 ARM64).
+            outcome += "; in-process: " + ApplyStorePackageValues();
         }
         else if (ReadFlags() != ShellIntegrationFlags)
         {
             outcome += TryApplyFlags(out string why) ? $"; shell flags set to {ShellIntegrationFlags}" : $"; shell flags NOT applied ({why}): Explorer verbs and Status column will be limited";
         }
         return (fresh, outcome);
+    }
+
+    private static string ApplyStorePackageValues()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(KeyPath, writable: true);
+            if (key is null) { return "sync root key not found"; }
+            key.SetValue("Flags", ShellIntegrationFlags, RegistryValueKind.DWord);
+            key.SetValue("IconResource", $"{Environment.ProcessPath},0", RegistryValueKind.ExpandString);
+            key.DeleteValue("AUMID", throwOnMissingValue: false);
+            key.SetValue("NoDriveProbe", DateTime.Now.ToString("s"), RegistryValueKind.String);
+            return $"written (flags {key.GetValue("Flags")}, aumid {(key.GetValue("AUMID") is null ? "gone" : "still there")} as seen by the package)";
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { return "failed: " + ex.Message; }
     }
 
     public static bool TryApplyFlags(out string reason)
