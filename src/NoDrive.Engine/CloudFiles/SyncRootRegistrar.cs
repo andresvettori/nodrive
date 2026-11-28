@@ -105,7 +105,7 @@ internal static class SyncRootRegistrar
             string key = $"HKLM\\{KeyPath}";
             string flagsCmd = $"reg.exe add \"{key}\" /v Flags /t REG_DWORD /d {ShellIntegrationFlags} /f";
             string iconCmd = $"reg.exe add \"{key}\" /v IconResource /t REG_EXPAND_SZ /d \"{Environment.ProcessPath},0\" /f";
-            try { await Task.Run(() => PackageRemoval.RunOutsidePackage("NoDriveShellFlags", flagsCmd, iconCmd)); outcome += $"; shell flags {ShellIntegrationFlags} and icon path written outside the package"; }
+            try { string r = await Task.Run(() => PackageRemoval.RunOutsidePackage("NoDriveShellFlags", flagsCmd, iconCmd)); outcome += $"; outside the package: {r}"; }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { outcome += $"; shell flags NOT applied ({ex.Message})"; }
         }
         else if (ReadFlags() != ShellIntegrationFlags)
@@ -150,7 +150,7 @@ internal static class SyncRootRegistrar
         {
             if (PackageIdentity.IsPackaged)
             {
-                try { PackageRemoval.RunOutsidePackage("NoDriveUnregister", $"reg.exe delete \"HKLM\\{KeyPath}\" /f"); steps += "; key deleted outside the package"; }
+                try { string outside = PackageRemoval.RunOutsidePackage("NoDriveUnregister", $"reg.exe delete \"HKLM\\{KeyPath}\" /f"); steps += "; outside the package: " + outside; }
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { steps += $"; outside delete failed: {ex.Message}"; }
             }
             else { steps += $"; key delete: {TryDeleteKey()}"; }

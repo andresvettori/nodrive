@@ -44,21 +44,27 @@ internal static partial class PackageRemoval
     }
 
     /// <summary>Runs command lines (written to a small .cmd file in %TEMP%) through a one-shot scheduled task so they execute outside the package: no registry virtualization, not killed with the package. Waits briefly.</summary>
-    public static void RunOutsidePackage(string taskName, params string[] commands)
+    public static string RunOutsidePackage(string taskName, params string[] commands)
     {
-        string script = Path.Combine(Path.GetTempPath(), taskName + ".cmd");
-        File.WriteAllText(script, "@echo off\r\n" + string.Join("\r\n", commands) + "\r\n");
-        Run("schtasks.exe", $"/Create /TN {taskName} /TR \"cmd.exe /c \\\"{script}\\\"\" /SC ONCE /ST 00:00 /F");
-        Run("schtasks.exe", $"/Run /TN {taskName}");
+        string script = Path.Combine(Path.GetTempPath(), taskName + ".cmd"), output = Path.Combine(Path.GetTempPath(), taskName + ".out");
+        try { File.Delete(output); } catch (IOException) { }
+        File.WriteAllText(script, "@echo off\r\n" + string.Join("\r\n", commands.Select(c => $"{c} >> \"{output}\" 2>&1 & echo exit %errorlevel% >> \"{output}\"")) + "\r\n");
+        string r1 = Run("schtasks.exe", $"/Create /TN {taskName} /TR \"cmd.exe /c \\\"{script}\\\"\" /SC ONCE /ST 00:00 /F");
+        string r2 = Run("schtasks.exe", $"/Run /TN {taskName}");
         Thread.Sleep(3000);
         Run("schtasks.exe", $"/Delete /TN {taskName} /F");
-        try { File.Delete(script); } catch (IOException) { }
+        string result = File.Exists(output) ? File.ReadAllText(output).Replace("\r\n", " | ").Trim() : "no output";
+        try { File.Delete(script); File.Delete(output); } catch (IOException) { }
+        return $"create: {r1}; run: {r2}; script: {result}";
     }
 
-    private static void Run(string file, string args)
+    private static string Run(string file, string args)
     {
         using var p = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
-        p?.WaitForExit(4000);
+        if (p is null) { return "not started"; }
+        string text = (p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd()).Replace("\r", " ").Replace("\n", " ").Trim();
+        p.WaitForExit(4000);
+        return $"exit {(p.HasExited ? p.ExitCode : -1)} {text}";
     }
 
     private static unsafe string? FamilyName()
