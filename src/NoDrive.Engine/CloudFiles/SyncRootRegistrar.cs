@@ -105,7 +105,9 @@ internal static class SyncRootRegistrar
             string key = $"HKLM\\{KeyPath}";
             string flagsCmd = $"reg.exe add \"{key}\" /v Flags /t REG_DWORD /d {ShellIntegrationFlags} /f";
             string iconCmd = $"reg.exe add \"{key}\" /v IconResource /t REG_EXPAND_SZ /d \"{Environment.ProcessPath},0\" /f";
-            try { string r = await Task.Run(() => PackageRemoval.RunOutsidePackage("NoDriveShellFlags", flagsCmd, iconCmd)); outcome += $"; outside the package: {r}"; }
+            // The AUMID value Windows adds for a registration made from a packaged app makes Explorer expect manifest-declared provider extensions: the Status column and the Keep/Free-up verbs disappear (measured on Windows 11 ARM64). Removing it gives the plain desktop-app registration the MSI has.
+            string aumidCmd = $"reg.exe delete \"{key}\" /v AUMID /f";
+            try { string r = await Task.Run(() => PackageRemoval.RunOutsidePackage("NoDriveShellFlags", flagsCmd, iconCmd, aumidCmd)); outcome += $"; outside the package: {r}"; }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { outcome += $"; shell flags NOT applied ({ex.Message})"; }
         }
         else if (ReadFlags() != ShellIntegrationFlags)
