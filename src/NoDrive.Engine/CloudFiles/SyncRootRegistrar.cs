@@ -139,6 +139,25 @@ internal static class SyncRootRegistrar
         catch (Exception ex) { Log.Warn($"Unregister: {ex.Message}"); }
     }
 
+    /// <summary>Removes the registration and makes sure it is really gone: the API call first, then CfUnregisterSyncRoot, then deleting the key (from outside the package when packaged: see PackageRemoval). Returns a short log line.</summary>
+    public static string UnregisterRobust()
+    {
+        Unregister();
+        if (!IsRegistered()) { return "unregistered"; }
+        string steps = "Unregister left the key";
+        if (RegisteredPath() is { } path) { steps += $"; CfUnregisterSyncRoot 0x{PInvoke.CfUnregisterSyncRoot(path).Value:X}"; }
+        if (IsRegistered())
+        {
+            if (PackageIdentity.IsPackaged)
+            {
+                try { PackageRemoval.RunOutsidePackage("NoDriveUnregister", $"reg.exe delete \"HKLM\\{KeyPath}\" /f"); steps += "; key deleted outside the package"; }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { steps += $"; outside delete failed: {ex.Message}"; }
+            }
+            else { steps += $"; key delete: {TryDeleteKey()}"; }
+        }
+        return $"{steps}; registered afterwards: {IsRegistered()}";
+    }
+
     /// <summary>Last resort for a registration the API will not remove: deletes the sync root key. Returns "ok" or the reason.</summary>
     public static string TryDeleteKey()
     {

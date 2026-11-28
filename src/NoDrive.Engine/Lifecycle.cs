@@ -68,7 +68,7 @@ internal static class Lifecycle
         if (!force && PendingExitCode(paths) != 0) { Console.WriteLine("Unsynced changes would be lost. Wait for NoDrive to finish (the tray icon or the settings page shows what is pending), or use --force."); return 3; }
         if (Quit(waitSeconds) != 0) { Console.WriteLine("NoDrive is still running; close it first."); return 1; }
         if (!force && PendingExitCode(paths) != 0) { Console.WriteLine("Unsynced changes would be lost. Start NoDrive and wait for it to finish, or use --force."); return 3; }
-        SyncRootRegistrar.Unregister();
+        Log.Info("uninstall: " + SyncRootRegistrar.UnregisterRobust());
         NavigationPane.RemoveLegacyEntry();
         UserSettings.SetAutostart(false);
         if (deleteRoot && Directory.Exists(paths.SyncRoot)) { Directory.Delete(paths.SyncRoot, recursive: true); }
