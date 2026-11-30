@@ -100,10 +100,10 @@ internal static class SyncRootRegistrar
 
         if (PackageIdentity.IsPackaged)
         {
-            // Store build. EXPERIMENT (no outside-the-package task): write Flags and IconResource and delete AUMID directly, plus a probe value, then check the REAL key with reg query from a normal shell.
-            // AUMID, which Windows adds when the registration is made from a packaged app, makes Explorer lose the Status column and the Keep/Free-up verbs (measured on Windows 11 ARM64).
+            // Store build. Registry writes from inside the package DO reach the real key (measured on Windows 11 ARM64, build 26300). What breaks Explorer is the AUMID value Windows adds when the
+            // registration is made from a packaged app: with it the Status column and the Keep/Free-up verbs disappear. Removing it gives the plain desktop-app registration the MSI has (Flags did not stick, and are not needed then).
+            // IconResource holds the versioned package path, so it is rewritten at every start.
             outcome += "; in-process: " + ApplyStorePackageValues();
-            _ = Task.Run(async () => { await Task.Delay(15_000); Log.Info("late re-apply (15 s after connecting): " + ApplyStorePackageValues()); });
         }
         else if (ReadFlags() != ShellIntegrationFlags)
         {
@@ -121,8 +121,6 @@ internal static class SyncRootRegistrar
             key.SetValue("Flags", ShellIntegrationFlags, RegistryValueKind.DWord);
             key.SetValue("IconResource", $"{Environment.ProcessPath},0", RegistryValueKind.ExpandString);
             key.DeleteValue("AUMID", throwOnMissingValue: false);
-            key.SetValue("NoDriveProbe", DateTime.Now.ToString("s"), RegistryValueKind.String);
-            key.SetValue("NoDriveProbeDword", 1058, RegistryValueKind.DWord);
             return $"written (flags {key.GetValue("Flags")}, aumid {(key.GetValue("AUMID") is null ? "gone" : "still there")} as seen by the package)";
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { return "failed: " + ex.Message; }
@@ -161,12 +159,12 @@ internal static class SyncRootRegistrar
         if (RegisteredPath() is { } path) { steps += $"; CfUnregisterSyncRoot 0x{PInvoke.CfUnregisterSyncRoot(path).Value:X}"; }
         if (IsRegistered())
         {
-            if (PackageIdentity.IsPackaged)
+            steps += $"; key delete: {TryDeleteKey()}";
+            if (IsRegistered() && PackageIdentity.IsPackaged)
             {
                 try { string outside = PackageRemoval.RunOutsidePackage("NoDriveUnregister", $"reg.exe delete \"HKLM\\{KeyPath}\" /f"); steps += "; outside the package: " + outside; }
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException) { steps += $"; outside delete failed: {ex.Message}"; }
             }
-            else { steps += $"; key delete: {TryDeleteKey()}"; }
         }
         return $"{steps}; registered afterwards: {IsRegistered()}";
     }
